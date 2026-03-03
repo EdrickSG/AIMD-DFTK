@@ -114,6 +114,41 @@ function vv_step(dt, R, V, F, M, ψ, ψdot, Hψ, μ, occupation, lattice, atoms,
     return Rn, Vn, Fn, ψn, ψdotn, Hψn, energies_n
 end 
 
+function vv_bomd_step(dt, R, V, F, M, lattice, atoms, Ecut, kgrid, invL, tol)
+    
+    Rn = similar(R)
+    for i in eachindex(R)
+        Rn[i] = R[i] + V[i]*dt + 0.5 * ( F[i] / M[i] ) * (dt^2)
+    end
+    
+    Sn = [invL * Rn[i] for i in eachindex(Rn)]
+    Sn = [mod.(s, 1.0) for s in Sn]   # wrap to [0,1)
+    model_n = model_DFT(lattice, atoms, Sn; functionals=LDA())
+    basis_n = PlaneWaveBasis(model_n; Ecut, kgrid)
+    
+    scfres_n = self_consistent_field(basis_n, tol=tol, callback=identity)
+
+    Fn = compute_forces_cart(scfres_n)
+
+    Vn = similar(V)
+    for i in eachindex(V)
+        Vn[i] = V[i] + 0.5 * dt * (F[i] + Fn[i]) / M[i]
+    end
+    
+    energies_n = scfres_n.energies
+    
+    ρn = compute_density(basis_n, scfres_n.ψ, scfres_n.occupation)
+    energies_n, ham_n = energy_hamiltonian(basis_n, scfres_n.ψ, scfres_n.occupation; ρ=ρn)
+
+    pot2 = energies_n.total
+    
+
+    return Rn, Vn, Fn, energies_n, pot2
+    
+end
+    
+    
+    
 function boltzmann_velocities(m, T; remove_com=true)
     """
     Generate Maxwell-Boltzmann distributed velocities at temperature T.
